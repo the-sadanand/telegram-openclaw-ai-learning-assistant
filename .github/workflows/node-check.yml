@@ -28,3 +28,9 @@ jobs:
           for file in lib/*.js; do
             node --check "$file"
           done
+
+      - name: Run regression tests
+        run: npm test
+
+      - name: Build production Docker image
+        run: docker build -t openclaw-learning-assistant:test .
