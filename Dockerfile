@@ -9,7 +9,7 @@ FROM node:20-alpine AS builder
 WORKDIR /build
 
 # Copy package files
-COPY package.json package-lock.json* ./
+COPY package.json ./
 
 # Install dependencies (production only).
 # The repository currently does not include a lockfile, so npm install is intentional here.
