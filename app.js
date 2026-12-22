@@ -8,6 +8,8 @@ import { timingSafeEqual } from 'crypto';
 import { initMemory, saveMemory, loadMemory, listMemoryKeys } from './lib/memory.js';
 import { queryGemini, getGeminiStatus } from './lib/gemini.js';
 import { sendDailyBrief } from './lib/brief.js';
+import { withUserLock } from './lib/user-lock.js';
+import { sendTelegramLongMessage } from './lib/telegram.js';
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const OPENCLAW_CONFIG_PATH = process.env.OPENCLAW_CONFIG_PATH || '/app/config/openclaw.json';
@@ -28,22 +30,42 @@ try {
 }
 
 if (!TELEGRAM_BOT_TOKEN) {
-  console.error('ERROR: TELEGRAM_BOT_TOKEN is not set in .env');
+  console.error('ERROR: TELEGRAM_BOT_TOKEN is not set');
   process.exit(1);
 }
 if (!process.env.GEMINI_API_KEY) {
   console.error('ERROR: GEMINI_API_KEY is not set');
   process.exit(1);
 }
+
+if (IS_RENDER) {
+  const requiredOnRender = [
+    ['RENDER_EXTERNAL_URL', process.env.RENDER_EXTERNAL_URL],
+    ['UPSTASH_REDIS_REST_URL', process.env.UPSTASH_REDIS_REST_URL],
+    ['UPSTASH_REDIS_REST_TOKEN', process.env.UPSTASH_REDIS_REST_TOKEN],
+    ['TELEGRAM_WEBHOOK_SECRET', TELEGRAM_WEBHOOK_SECRET],
+    ['CRON_SECRET', CRON_SECRET],
+  ];
+  const missing = requiredOnRender.filter(([, value]) => !value).map(([name]) => name);
+  if (missing.length) {
+    console.error('ERROR: Missing required Render environment variables: ' + missing.join(', '));
+    process.exit(1);
+  }
+}
+
 if (CRON_SECRET && !/^[A-Za-z0-9_-]+$/.test(CRON_SECRET)) {
   console.error('ERROR: CRON_SECRET must contain only A-Z, a-z, 0-9, _ or - because it is used in the QStash URL path');
+  process.exit(1);
+}
+if (TELEGRAM_WEBHOOK_SECRET && !/^[A-Za-z0-9_-]+$/.test(TELEGRAM_WEBHOOK_SECRET)) {
+  console.error('ERROR: TELEGRAM_WEBHOOK_SECRET must contain only A-Z, a-z, 0-9, _ or -');
   process.exit(1);
 }
 
 await initMemory(OPENCLAW_MEMORY_PATH);
 const bot = new Telegraf(TELEGRAM_BOT_TOKEN);
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 console.log(`🚀 OpenClaw Learning Assistant v1.0.0`);
 console.log(`📱 Telegram Bot Token: ${TELEGRAM_BOT_TOKEN.slice(0, 10)}...`);
@@ -51,41 +73,9 @@ console.log(`🤖 Gemini Model: ${process.env.GEMINI_MODEL || 'gemini-3.8-flash'
 console.log(`💾 Memory Path: ${OPENCLAW_MEMORY_PATH}`);
 console.log(`📚 Skills Path: ${OPENCLAW_SKILLS_PATH}`);
 
-async function sendTelegramLongMessage(sendMessage, userId, message) {
-  const maxLength = 4000;
-  let remaining = message;
-
-  while (remaining.length > maxLength) {
-    let cut = remaining.lastIndexOf('\n', maxLength);
-    if (cut < 1000) cut = maxLength;
-    await sendMessage(userId, remaining.slice(0, cut));
-    remaining = remaining.slice(cut).trimStart();
-  }
-
-  if (remaining) await sendMessage(userId, remaining);
-}
-
 // ─────────────────────────────────────────────────────────────────
 // Telegram Bot Handlers
 // ─────────────────────────────────────────────────────────────────
-
-// Serialize updates for the same user so onboarding/profile edits cannot
-// overwrite each other when Telegram delivers updates close together.
-const userLocks = new Map();
-
-async function withUserLock(userId, work) {
-  const previous = userLocks.get(userId) || Promise.resolve();
-  let release;
-  const current = new Promise(resolve => { release = resolve; });
-  userLocks.set(userId, current);
-  await previous;
-  try {
-    return await work();
-  } finally {
-    release();
-    if (userLocks.get(userId) === current) userLocks.delete(userId);
-  }
-}
 
 bot.start(async (ctx) => {
   try {
@@ -152,17 +142,15 @@ bot.start(async (ctx) => {
 });
 
 bot.on('text', async (ctx, next) => {
+  const text = ctx.message.text;
+
+  // Route slash commands before taking the per-user lock. Command handlers
+  // such as /brief acquire the same lock and would otherwise deadlock.
+  if (text.startsWith('/')) return next();
+
   try {
     const userId = ctx.from.id;
     return await withUserLock(userId, async () => {
-    const text = ctx.message.text;
-    
-    // Commands are handled by bot.command()/bot.start() below.
-    // Continue the Telegraf middleware chain instead of swallowing them.
-    if (text.startsWith('/')) {
-      return next();
-    }
-    
     let userProfile = await loadMemory(`user:${userId}`) || {};
 
     if (!userProfile.onboarded && !userProfile.onboarding_step) {
@@ -585,6 +573,16 @@ async function handleOnboarding(ctx, userId, text, userProfile) {
 // Daily Brief Generation
 // ─────────────────────────────────────────────────────────────────
 
+function secretsMatch(expected, received) {
+  if (typeof expected !== 'string' || typeof received !== 'string' || !expected || !received) {
+    return false;
+  }
+  const expectedBuffer = Buffer.from(expected);
+  const receivedBuffer = Buffer.from(received);
+  return expectedBuffer.length === receivedBuffer.length &&
+    timingSafeEqual(expectedBuffer, receivedBuffer);
+}
+
 function getDailyBriefTime() {
   const timeStr = process.env.DAILY_BRIEF_TIME || config?.scheduling?.defaultDailyBriefTime || '21:00';
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(timeStr);
@@ -699,28 +697,31 @@ if (!IS_RENDER) {
 }
 const WEBHOOK_PATH = '/telegram/webhook';
 
-app.use(WEBHOOK_PATH, (req, res) => {
-  console.log('📩 Telegram webhook request:', req.method, req.originalUrl);
-  if (TELEGRAM_WEBHOOK_SECRET) {
-    const received = req.get('X-Telegram-Bot-Api-Secret-Token') || '';
-    if (received.length !== TELEGRAM_WEBHOOK_SECRET.length ||
-        !timingSafeEqual(Buffer.from(received), Buffer.from(TELEGRAM_WEBHOOK_SECRET))) {
-      return res.status(401).send('Unauthorized');
-    }
+app.post(WEBHOOK_PATH, async (req, res) => {
+  if (TELEGRAM_WEBHOOK_SECRET &&
+      !secretsMatch(TELEGRAM_WEBHOOK_SECRET, req.get('X-Telegram-Bot-Api-Secret-Token') || '')) {
+    return res.status(401).send('Unauthorized');
   }
 
-  // Acknowledge Telegram immediately; slow Gemini/search work continues in the background.
-  void bot.handleUpdate(req.body).catch(error => {
-    console.error('❌ Background Telegram update failed:', error);
-  });
-  return res.sendStatus(200);
+  if (!req.body || typeof req.body !== 'object' || !Number.isInteger(req.body.update_id)) {
+    return res.status(400).json({ error: 'Invalid Telegram update payload' });
+  }
+
+  try {
+    // Complete the update before acknowledging it so Telegram can retry failures.
+    await bot.handleUpdate(req.body);
+    return res.sendStatus(200);
+  } catch (error) {
+    console.error('❌ Telegram webhook processing failed:', error);
+    return res.status(500).send('Webhook processing failed');
+  }
 });
 // ─────────────────────────────────────────────────────────────────
 // Express API
 // ─────────────────────────────────────────────────────────────────
 
 app.post('/api/cron/daily/:secret', async (req, res) => {
-  if (!CRON_SECRET || req.params.secret !== CRON_SECRET) {
+  if (!secretsMatch(CRON_SECRET, req.params.secret)) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
@@ -815,7 +816,7 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 // Graceful shutdown
-const isWebhookMode = Boolean(process.env.RENDER_EXTERNAL_URL);
+const isWebhookMode = IS_RENDER;
 let shuttingDown = false;
 
 async function shutdown(signal) {
