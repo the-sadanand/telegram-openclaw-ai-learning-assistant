@@ -10,7 +10,7 @@ The service should use the Free plan and expose the existing `/health` endpoint.
 
 ## 2. Add environment variables
 
-Set these in Render:
+Set all of these in Render before the first deploy. The application now fails fast if a required production setting is missing, rather than silently falling back to ephemeral file storage or leaving the webhook unprotected:
 
 - `TELEGRAM_BOT_TOKEN` — your BotFather token
 - `GEMINI_API_KEY` — your Google AI Studio key
@@ -22,7 +22,7 @@ Set these in Render:
 - `CRON_SECRET` — random URL-safe secret
 - `GEMINI_TIMEOUT_MS` — Gemini request timeout in milliseconds (default `60000`)
 
-Do not set `OLLAMA_HOST`.
+Both Upstash Redis values, the Telegram webhook secret, and the cron secret are required on Render. Generate separate URL-safe random secrets for the webhook and cron values; do not reuse your Telegram bot token. Do not set `OLLAMA_HOST`.
 
 ## 3. Create free persistent memory
 
@@ -32,11 +32,11 @@ The application automatically uses Redis when both variables are present. Withou
 
 ## 4. Telegram webhook
 
-When the app starts on Render, it uses Render's `RENDER_EXTERNAL_URL` automatically and registers:
+When the app starts on Render, it validates its production variables, uses Render's `RENDER_EXTERNAL_URL` automatically, and registers:
 
 `https://YOUR-RENDER-DOMAIN/telegram/webhook`
 
-No polling configuration is needed on Render.
+No polling configuration is needed on Render. The webhook accepts POST updates only, checks Telegram's secret-token header, and acknowledges an update after processing finishes.
 
 ## 5. Daily brief scheduler
 
