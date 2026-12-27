@@ -8,7 +8,7 @@ Groq is the default primary inference provider. If a Groq request fails after a 
 
 - Groq API: OpenAI-compatible chat completions endpoint.
 - Default Groq model: `openai/gpt-oss-120b`.
-- Gemini fallback: `gemini-2.5-flash` by default.
+- Gemini fallback: `gemini-3.5-flash-lite` by default.
 - Set `AI_PROVIDER=gemini` to reverse the priority.
 - At least one of `GROQ_API_KEY` or `GEMINI_API_KEY` is required.
 
@@ -35,7 +35,7 @@ AI_PROVIDER=groq
 GROQ_API_KEY=your_groq_api_key
 GROQ_MODEL=openai/gpt-oss-120b
 GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 AI_TIMEOUT_MS=60000
 DAILY_BRIEF_TIME=21:00
 UPSTASH_REDIS_REST_URL=your_upstash_redis_rest_url
