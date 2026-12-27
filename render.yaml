@@ -8,10 +8,18 @@ services:
     envVars:
       - key: TELEGRAM_BOT_TOKEN
         sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: AI_PROVIDER
+        value: groq
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-3.8-flash
+        value: gemini-2.5-flash
+      - key: AI_TIMEOUT_MS
+        value: "60000"
       - key: DAILY_BRIEF_TIME
         value: "21:00"
       - key: UPSTASH_REDIS_REST_URL
@@ -22,5 +30,3 @@ services:
         sync: false
       - key: CRON_SECRET
         sync: false
-      - key: GEMINI_TIMEOUT_MS
-        value: "60000"
