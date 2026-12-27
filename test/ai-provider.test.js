@@ -6,7 +6,7 @@ process.env.AI_PROVIDER = 'groq';
 process.env.GROQ_API_KEY = 'test-groq-key';
 process.env.GROQ_MODEL = 'openai/gpt-oss-120b';
 process.env.GEMINI_API_KEY = 'test-gemini-key';
-process.env.GEMINI_MODEL = 'gemini-2.5-flash';
+process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const { queryAI, getAIStatus } = await import('../lib/gemini.js?provider-tests');
 
