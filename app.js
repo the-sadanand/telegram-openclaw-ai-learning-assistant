@@ -69,7 +69,7 @@ app.use(express.json({ limit: '1mb' }));
 
 console.log(`🚀 OpenClaw Learning Assistant v1.0.0`);
 console.log(`📱 Telegram Bot Token: ${TELEGRAM_BOT_TOKEN.slice(0, 10)}...`);
-console.log(`🤖 AI Primary: ${(process.env.AI_PROVIDER || 'groq').toUpperCase()} | Groq: ${process.env.GROQ_MODEL || 'openai/gpt-oss-120b'} | Gemini fallback: ${process.env.GEMINI_MODEL || 'gemini-2.5-flash'}`);
+console.log(`🤖 AI Primary: ${(process.env.AI_PROVIDER || 'groq').toUpperCase()} | Groq: ${process.env.GROQ_MODEL || 'openai/gpt-oss-120b'} | Gemini fallback: ${process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'}`);
 console.log(`💾 Memory Path: ${OPENCLAW_MEMORY_PATH}`);
 console.log(`📚 Skills Path: ${OPENCLAW_SKILLS_PATH}`);
 
