@@ -17,7 +17,7 @@ Set all of these in Render before the first deploy. The application now fails fa
 - `GROQ_MODEL` — `openai/gpt-oss-120b` (default; supported on Groq's Free plan)
 - `AI_PROVIDER` — `groq` (default primary provider)
 - `GEMINI_API_KEY` — optional Google AI Studio key used when Groq fails
-- `GEMINI_MODEL` — `gemini-2.5-flash` (fallback model)
+- `GEMINI_MODEL` — `gemini-3.5-flash-lite` (fallback model)
 - `DAILY_BRIEF_TIME` — `21:00`
 - `UPSTASH_REDIS_REST_URL` — Upstash Redis REST URL
 - `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis REST token
