@@ -6,7 +6,7 @@ import cron from 'node-cron';
 import fs from 'fs';
 import { timingSafeEqual } from 'crypto';
 import { initMemory, saveMemory, loadMemory, listMemoryKeys } from './lib/memory.js';
-import { queryGemini, getGeminiStatus } from './lib/gemini.js';
+import { queryAI, getAIStatus } from './lib/gemini.js';
 import { sendDailyBrief } from './lib/brief.js';
 import { withUserLock } from './lib/user-lock.js';
 import { sendTelegramLongMessage } from './lib/telegram.js';
@@ -33,8 +33,8 @@ if (!TELEGRAM_BOT_TOKEN) {
   console.error('ERROR: TELEGRAM_BOT_TOKEN is not set');
   process.exit(1);
 }
-if (!process.env.GEMINI_API_KEY) {
-  console.error('ERROR: GEMINI_API_KEY is not set');
+if (!process.env.GROQ_API_KEY && !process.env.GEMINI_API_KEY) {
+  console.error('ERROR: Set at least one AI provider key: GROQ_API_KEY or GEMINI_API_KEY');
   process.exit(1);
 }
 
@@ -69,7 +69,7 @@ app.use(express.json({ limit: '1mb' }));
 
 console.log(`🚀 OpenClaw Learning Assistant v1.0.0`);
 console.log(`📱 Telegram Bot Token: ${TELEGRAM_BOT_TOKEN.slice(0, 10)}...`);
-console.log(`🤖 Gemini Model: ${process.env.GEMINI_MODEL || 'gemini-3.8-flash'}`);
+console.log(`🤖 AI Primary: ${(process.env.AI_PROVIDER || 'groq').toUpperCase()} | Groq: ${process.env.GROQ_MODEL || 'openai/gpt-oss-120b'} | Gemini fallback: ${process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'}`);
 console.log(`💾 Memory Path: ${OPENCLAW_MEMORY_PATH}`);
 console.log(`📚 Skills Path: ${OPENCLAW_SKILLS_PATH}`);
 
@@ -187,7 +187,7 @@ bot.on('text', async (ctx, next) => {
     // Regular chat
     await ctx.reply('🤔 ...');
     try {
-      const response = await queryGemini(
+      const response = await queryAI(
         `Keep your response short and direct. ${text}`
       );
       if (response && response.trim()) {
@@ -196,7 +196,7 @@ bot.on('text', async (ctx, next) => {
         await ctx.reply('Sorry, I got an empty response. Try again.');
       }
     } catch (error) {
-      console.error('Error querying Gemini:', error.message);
+      console.error('Error querying AI providers:', error.message);
       await ctx.reply('❌ AI service error. Please try again.');
     }
   });
@@ -238,16 +238,19 @@ bot.command('brief', async (ctx) => {
 
 bot.command('status', async (ctx) => {
   try {
-    const status = await getGeminiStatus();
+    const status = await getAIStatus();
     await ctx.reply(
       '📊 System Status:\n' +
       `✅ Bot: Online\n` +
-      `🤖 Gemini: ${status.ready ? 'Ready' : 'Unavailable'}\n` +
+      `🤖 Active AI: ${status.activeProvider || 'Unavailable'}\n` +
+      `⚡ Groq: ${status.groq.ready ? 'Ready' : status.groq.configured ? 'Unavailable' : 'Not configured'} (${status.groq.model})\n` +
+      `🔁 Gemini fallback: ${status.gemini.ready ? 'Ready' : status.gemini.configured ? 'Unavailable' : 'Not configured'} (${status.gemini.model})\n` +
       `💾 Memory: OK\n` +
-      `Model: ${status.model}`
+      `Model: ${status.model || 'None'}`
     );
   } catch (error) {
-    await ctx.reply('⚠️ Gemini connection error. Please try again.');
+    console.error('AI status check failed:', error.message);
+    await ctx.reply('⚠️ AI provider status check failed. Please try again.');
   }
 });
 
@@ -585,9 +588,9 @@ function secretsMatch(expected, received) {
 
 function getDailyBriefTime() {
   const timeStr = process.env.DAILY_BRIEF_TIME || config?.scheduling?.defaultDailyBriefTime || '21:00';
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(timeStr);
+  const match = /^([0-9]|[01]\d|2[0-3]):([0-5]\d)$/.exec(String(timeStr).trim());
   if (!match) {
-    console.warn('⚠️ Invalid DAILY_BRIEF_TIME "' + timeStr + '". Using 21:00.');
+    console.warn('⚠️ Invalid DAILY_BRIEF_TIME "' + timeStr + '". Use HH:MM (24-hour). Using 21:00.');
     return [21, 0];
   }
   return [Number(match[1]), Number(match[2])];
@@ -740,11 +743,13 @@ app.get('/health', (req, res) => {
 
 app.get('/api/status', async (req, res) => {
   try {
-    const status = await getGeminiStatus();
+    const status = await getAIStatus();
     res.json({
       bot: 'online',
-      gemini: status.ready ? 'ready' : 'unavailable',
-      model: status.model
+      ai: status.ready ? 'ready' : 'unavailable',
+      activeProvider: status.activeProvider,
+      model: status.model,
+      providers: { groq: status.groq, gemini: status.gemini }
     });
   } catch (error) {
     res.status(500).json({ error: error.message });

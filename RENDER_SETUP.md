@@ -1,6 +1,6 @@
 # Render Free Deployment
 
-This project uses Gemini for inference, Upstash Redis for memory, Telegram webhooks on Render, and an external five-minute scheduler for daily briefs.
+This project uses Groq as the primary inference provider with optional Gemini fallback, Upstash Redis for memory, Telegram webhooks on Render, and an external five-minute scheduler for daily briefs.
 
 ## 1. Create the Render service
 
@@ -13,14 +13,17 @@ The service should use the Free plan and expose the existing `/health` endpoint.
 Set all of these in Render before the first deploy. The application now fails fast if a required production setting is missing, rather than silently falling back to ephemeral file storage or leaving the webhook unprotected:
 
 - `TELEGRAM_BOT_TOKEN` — your BotFather token
-- `GEMINI_API_KEY` — your Google AI Studio key
-- `GEMINI_MODEL` — `gemini-3.8-flash`
+- `GROQ_API_KEY` — your GroqCloud API key (required unless Gemini is the only configured provider)
+- `GROQ_MODEL` — `openai/gpt-oss-120b` (default; supported on Groq's Free plan)
+- `AI_PROVIDER` — `groq` (default primary provider)
+- `GEMINI_API_KEY` — optional Google AI Studio key used when Groq fails
+- `GEMINI_MODEL` — `gemini-3.5-flash-lite` (fallback model)
 - `DAILY_BRIEF_TIME` — `21:00`
 - `UPSTASH_REDIS_REST_URL` — Upstash Redis REST URL
 - `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis REST token
 - `TELEGRAM_WEBHOOK_SECRET` — random URL-safe secret
 - `CRON_SECRET` — random URL-safe secret
-- `GEMINI_TIMEOUT_MS` — Gemini request timeout in milliseconds (default `60000`)
+- `AI_TIMEOUT_MS` — AI request timeout in milliseconds (default `60000`)
 
 Both Upstash Redis values, the Telegram webhook secret, and the cron secret are required on Render. Generate separate URL-safe random secrets for the webhook and cron values; do not reuse your Telegram bot token. Do not set `OLLAMA_HOST`.
 
@@ -67,4 +70,4 @@ For a manual test, use `/brief`.
 
 Local runs use Telegram polling instead of the Render webhook.
 
-The local Docker setup uses the same Gemini API and can use file-based memory when Upstash variables are not configured.
+The local Docker setup uses Groq first and Gemini as an optional fallback and can use file-based memory when Upstash variables are not configured.
